@@ -2,15 +2,9 @@ import { Logger } from 'winston';
 import { REPORT_CLUSTER_API_KEY, REPORT_CLUSTER_KIBANA } from '../env';
 
 /*
-Failure screenshots and traces are hosted in the reporting cluster's Kibana
-through the Files plugin. Screenshots get a public share link. Traces contain
-session data, so they are not shared and can only be downloaded with a Kibana
-login.
+Failure screenshots are hosted in the reporting cluster's Kibana through the
+Files plugin and get a public share link.
 */
-export const SCREENSHOT_FILE = { kind: 'defaultImage', mimeType: 'image/png', share: true };
-export const TRACE_FILE = { kind: 'observabilityFilesCases', mimeType: 'application/zip', share: false };
-
-export type FileOptions = { kind: string; mimeType: string; share: boolean };
 
 const SHARE_VALIDITY_DAYS = 14;
 
@@ -50,13 +44,11 @@ async function kibanaRequest<T>(
   return (await response.json()) as T;
 }
 
-// Returns the URL of the uploaded file, or undefined if the upload failed.
-// `fileName` includes the extension.
-export async function uploadFile(
+// Returns the public URL of the uploaded screenshot, or undefined if the upload failed.
+export async function uploadScreenshot(
   log: Logger,
-  content: Buffer,
+  png: Buffer,
   fileName: string,
-  { kind, mimeType, share }: FileOptions,
 ): Promise<string | undefined> {
   if (!REPORT_CLUSTER_KIBANA) {
     return undefined;
@@ -67,27 +59,23 @@ export async function uploadFile(
   try {
     const created = await kibanaRequest<{ file: { id: string } }>(
       'POST',
-      `/api/files/files/${kind}`,
-      { name: fileName.replace(/\.[^.]+$/, ''), mimeType },
+      '/api/files/files/defaultImage',
+      { name: fileName, mimeType: 'image/png' },
       signal,
     );
 
-    await kibanaRequest('PUT', `/api/files/files/${kind}/${created.file.id}/blob`, content, signal, mimeType);
-
-    if (!share) {
-      return `${REPORT_CLUSTER_KIBANA}/api/files/files/${kind}/${created.file.id}/blob/${fileName}`;
-    }
+    await kibanaRequest('PUT', `/api/files/files/defaultImage/${created.file.id}/blob`, png, signal, 'image/png');
 
     const shared = await kibanaRequest<{ token: string }>(
       'POST',
-      `/api/files/shares/${kind}/${created.file.id}`,
+      `/api/files/shares/defaultImage/${created.file.id}`,
       { validUntil: Date.now() + SHARE_VALIDITY_DAYS * 24 * 60 * 60 * 1000 },
       signal,
     );
 
-    return `${REPORT_CLUSTER_KIBANA}/api/files/public/blob/${fileName}?token=${shared.token}`;
+    return `${REPORT_CLUSTER_KIBANA}/api/files/public/blob/${fileName}.png?token=${shared.token}`;
   } catch (error) {
-    log.warn(`Could not upload ${fileName}: ${String(error)}`);
+    log.warn(`Could not upload ${fileName}.png: ${String(error)}`);
     return undefined;
   }
 }
