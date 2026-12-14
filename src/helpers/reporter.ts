@@ -39,7 +39,6 @@ export type ReportOptions = {
   fileNameSuffix?: string;
   titleSuffix?: string;
   screenshotUrl?: string;
-  traceDir?: string;
   locatorFailure?: LocatorFailure;
 };
 
@@ -252,7 +251,6 @@ export async function writeJsonReport(
       build_flavor: clusterData.version?.build_flavor,
     }),
     ...(options?.screenshotUrl && { screenshot_url: options.screenshotUrl }),
-    ...(options?.traceDir && { trace_dir: options.traceDir }),
     steps: stepData ? stepData : null,
     ...(cacheStats && { cacheStats }),
     ...(perfMetrics && { performanceMetrics: sanitizePerfMetrics(perfMetrics) }),

@@ -3,7 +3,7 @@ import { Logger } from 'winston';
 import { CLUSTER_NAME } from '../env';
 import { classifyLocatorFailure } from '../helpers/locator-failure';
 import { writeJsonReport } from '../helpers/reporter';
-import { SCREENSHOT_FILE, uploadFile } from '../helpers/kibana-files';
+import { uploadScreenshot } from '../helpers/kibana-files';
 import { test as base } from './page-fixtures';
 
 // Screenshots are taken here rather than through Playwright's `screenshot`
@@ -29,7 +29,7 @@ async function captureFailureScreenshot(
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-');
 
-  return uploadFile(log, png, `${fileName}.png`, SCREENSHOT_FILE);
+  return uploadScreenshot(log, png, fileName);
 }
 
 export const test = base.extend<{ reportTestResult: void }>({
@@ -49,13 +49,9 @@ export const test = base.extend<{ reportTestResult: void }>({
         ? await captureFailureScreenshot(log, page, testInfo, testStartTime)
         : undefined;
 
-      // Playwright writes the trace when the context closes, after this
-      // fixture. The upload-report teardown finds it in this directory.
-      const traceDir = didFail ? testInfo.outputDir : undefined;
-
       await writeJsonReport(
         log, { cluster_name: CLUSTER_NAME }, testInfo, testStartTime,
-        undefined, undefined, undefined, undefined, { screenshotUrl, traceDir, locatorFailure },
+        undefined, undefined, undefined, undefined, { screenshotUrl, locatorFailure },
       );
     },
     { auto: true },

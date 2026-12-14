@@ -69,7 +69,7 @@ export default defineConfig({
       retries: 2,
       use: {
         ...devices['Desktop Chrome'],
-        trace: 'retain-on-failure',
+        trace: 'off',
         // Fails a click or fill within seconds with the locator in the error,
         // instead of at the test timeout with no locator. Also bounds waitForResponse.
         actionTimeout: 30000,
