@@ -31,7 +31,9 @@ export default class AgentBuilderPage extends BasePage {
     private readonly createSaveButton = () => this.pageControls().getByTestId('agentFormSaveButton');
     private readonly editDetailsButton = () => this.page.getByTestId('agentOverviewEditDetailsButton');
     private readonly editDetailsFlyout = () => this.page.getByTestId('editDetailsFlyout');
-    private readonly instructionsInput = () => this.editDetailsFlyout().getByTestId('editDetailsInstructionsInput');
+    // The test-subj is on the EuiMarkdownEditor wrapper; the textarea inside has its own.
+    private readonly instructionsInput = () =>
+        this.editDetailsFlyout().getByTestId('editDetailsInstructionsInput').getByTestId('euiMarkdownEditorTextArea');
     private readonly settingsSaveButton = () => this.editDetailsFlyout().getByTestId('editDetailsSaveButton');
     private readonly chatTab = () => this.pageControls().getByRole('button', { name: 'Chat', exact: true });
     private readonly overviewTab = () => this.page.getByTestId('agentBuilderWrapper').getByRole('link', { name: 'Overview' });
