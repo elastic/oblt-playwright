@@ -7,7 +7,9 @@ import { stripAnsi } from './test-utils';
 //
 // `locator` means the element is missing and the page has a similar test id, or
 // an element with the same role (the candidates), or the locator matched several
-// elements. Leaving `/app/`, an error toast, a Kibana error screen, or an element
+// elements, or the element exists but is the wrong type for the action (a
+// wrapper around the input) and holds an editable element with a test id (the
+// candidates). Leaving `/app/`, an error toast, a Kibana error screen, or an element
 // that exists but is hidden or disabled means `product`.
 //
 // Only the two locator styles the journey policy allows are understood:
@@ -34,6 +36,9 @@ const ROLE = new RegExp(
   String.raw`getByRole\('([^']+)', \{ name: ${QUOTED}(, exact: true)? \}\)`,
   'y',
 );
+
+// What `fill`, `selectOption` and `setInputFiles` throw on an element of the wrong type.
+const WRONG_TYPE = /Element is not an? <|Node is not an HTMLInputElement/;
 
 const unquote = (value: string) => value.replace(/\\(.)/g, '$1');
 
@@ -145,6 +150,7 @@ async function candidates(page: Page, segment: Segment): Promise<string[]> {
 async function inspect(
   page: Page,
   segments: Segment[],
+  wrongType: boolean,
 ): Promise<Pick<LocatorFailure, 'kind' | 'candidates'>> {
   // Every Kibana app lives under /app/. A login page or error page does not.
   const leftApp = !new URL(page.url()).pathname.includes('/app/');
@@ -164,6 +170,18 @@ async function inspect(
       const similar = await candidates(page, segments[i - 1]);
       // No similar test id, or no element with this role, on the page: no evidence of a rename.
       return { kind: similar.length === 0 ? 'unknown' : 'locator', candidates: similar };
+    }
+  }
+
+  // The element exists but the action does not apply to it. The editable
+  // elements inside it are what the test most likely meant.
+  if (wrongType) {
+    const editable = await toLocator(page, segments)
+      .locator('input, textarea, select, [contenteditable]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-test-subj')));
+    const similar = [...new Set(editable.filter((id): id is string => !!id))];
+    if (similar.length > 0) {
+      return { kind: 'locator', candidates: similar };
     }
   }
 
@@ -197,7 +215,7 @@ export async function classifyLocatorFailure(
   try {
     // Reading the page has no timeout of its own and would hang on a crashed page.
     const result = await Promise.race([
-      inspect(page, segments),
+      inspect(page, segments, WRONG_TYPE.test(stripAnsi(errorMessage))),
       new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error('timed out')), 10_000),
       ),
