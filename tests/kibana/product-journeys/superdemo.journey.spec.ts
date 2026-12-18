@@ -1,9 +1,13 @@
 import { test } from 'oblt-playwright/fixtures/journey-fixtures';
-import { deleteAgentBuilderAgent } from 'oblt-playwright/helpers/api-client';
+import { deleteAgentBuilderAgent, waitForMetricSamples } from 'oblt-playwright/helpers/api-client';
 import { journeyStep } from 'oblt-playwright/helpers/journey-steps';
 import type { AgentDefinition } from 'oblt-playwright/pom/pages/agent-builder.page';
 
 const ASSISTANT_RESPONSE_TIMEOUT = 25_000;
+
+// The demo workload's Prometheus can still be starting when the journeys run, and the
+// PromQL query needs about a minute of samples per region.
+const DATA_WAIT = 10 * 60_000;
 
 // A unique ID keeps a leftover agent from a failed run out of the way of the
 // next run, which would otherwise fail on a duplicate agent ID.
@@ -69,7 +73,20 @@ test.describe('Agent Builder', () => {
 });
 
 test.describe('PromQL', () => {
-  test('Runs a PromQL query in Discover', async ({ discoverPage, headerBar, notifications, sideNav }) => {
+  test('Runs a PromQL query in Discover', async ({ discoverPage, headerBar, log, notifications, sideNav }) => {
+    test.setTimeout(test.info().timeout + DATA_WAIT);
+
+    await journeyStep('Wait for the test data', async () => {
+      // A retry follows an attempt that has already waited, so it only checks briefly.
+      await waitForMetricSamples(
+        log,
+        'metrics.http_requests_total',
+        'region',
+        ['trading-na', 'trading-emea'],
+        test.info().retry === 0 ? DATA_WAIT : 30_000,
+      );
+    });
+
     await journeyStep('Run a PromQL query', async () => {
       await sideNav.clickDiscover();
       await discoverPage.switchToEsqlMode();

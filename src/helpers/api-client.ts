@@ -2,6 +2,7 @@ import {
   APIRequestContext,
   expect
 } from '@playwright/test';
+import { Logger } from 'winston';
 import {
   ABSOLUTE_TIME_RANGE,
   API_KEY,
@@ -206,6 +207,60 @@ export async function getDocCount() {
 
   await Promise.all(fetchPromises);
   return count;
+}
+
+/**
+ * Waits until every value of `label` has a `metric` sample between 1 and 5 minutes old.
+ * Polls Elasticsearch, not Kibana, so a Kibana or query engine failure can't pass for
+ * missing data.
+ */
+export async function waitForMetricSamples(
+  log: Logger,
+  metric: string,
+  label: string,
+  values: string[],
+  timeout: number,
+): Promise<void> {
+  await expect(async () => {
+    const response = await esFetch(`${ELASTICSEARCH_HOST}/metrics-*/_search`, {
+      method: 'POST',
+      headers: esDefaultHeaders(),
+      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({
+        size: 0,
+        query: {
+          bool: {
+            filter: [
+              { exists: { field: metric } },
+              { terms: { [label]: values } },
+              { range: { '@timestamp': { gte: 'now-5m', lte: 'now-1m' } } },
+            ],
+          },
+        },
+        aggs: { found: { terms: { field: label, size: values.length } } },
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`Elasticsearch search failed: ${response.status} ${response.statusText}`);
+    }
+
+    const result = (await response.json()) as {
+      _shards: { total: number };
+      aggregations: { found: { buckets: { key: string }[] } };
+    };
+    // Elasticsearch silently drops wildcard indices an API key can't read, which
+    // would otherwise look like missing data.
+    if (result._shards.total === 0) {
+      throw new Error('metrics-* matched no readable indices');
+    }
+
+    const found = new Set(result.aggregations.found.buckets.map((b) => b.key));
+    const missing = values.filter((value) => !found.has(value));
+    if (missing.length > 0) {
+      log.info(`Waiting for test data: ${missing.join(', ')}`);
+      throw new Error(`Test data not ready: no ${metric} samples from 1–5 minutes ago for ${missing.join(', ')}`);
+    }
+  }).toPass({ timeout, intervals: [15_000] });
 }
 
 export async function getCacheStats() {
