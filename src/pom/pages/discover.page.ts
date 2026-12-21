@@ -14,6 +14,13 @@ const isSearchForQuery = (query: string) => (response: Response) => {
         && (request.postData() ?? '').includes(JSON.stringify(query).slice(1, -1));
 };
 
+/** The globals Kibana registers for Monaco (`@kbn/monaco` `register_globals.ts`) that this page reads. */
+type MonacoWindow = {
+    MonacoEnvironment: {
+        monaco: { editor: { getEditors(): { getDomNode(): HTMLElement | null; getValue(): string }[] } };
+    };
+};
+
 export default class DiscoverPage extends BasePage {
 
     private readonly skipTour = () => this.page.locator('xpath=//div[@data-test-subj="nav-tour-step-sidenav-home"]//*[text()="Skip tour"]');
@@ -40,6 +47,7 @@ export default class DiscoverPage extends BasePage {
     private readonly patternsNotLoaded = () => this.page.locator('xpath=//div[@data-test-subj="globalToastList"]//span[contains(text(), "Error loading categories")]');
     private readonly discoverNoResults = () => this.page.getByTestId('discoverNoResults');
     private readonly esqlEditor = () => this.page.getByTestId('ESQLEditor');
+    private readonly esqlEditorInput = () => this.esqlEditor().getByRole('textbox', { name: 'Editor content' });
     private readonly classicQueryInput = () => this.page.getByTestId('queryInput');
     private readonly selectEsqlModeButton = () => this.page.getByTestId('select-text-based-language-btn');
     private readonly querySubmitButton = () => this.page.getByTestId('querySubmitButton');
@@ -48,6 +56,19 @@ export default class DiscoverPage extends BasePage {
     private readonly totalDocumentsProcessed = () => this.page.getByTestId('ESQLEditor-queryStats-totalDocumentsProcessed');
     private readonly dataGridRowCellValue = (value: string) =>
         this.page.getByTestId('dataGridRowCell').filter({ hasText: value });
+    private readonly resultsPanel = () => this.page.getByTestId('discoverLayoutResizablePanelFlex');
+    private readonly resultsColumnHeader = (column: string) =>
+        this.resultsPanel().getByTestId(`dataGridHeaderCell-${column}`);
+    private readonly availableField = (field: string) =>
+        this.page.getByTestId('fieldListGroupedAvailableFields').getByTestId(`field-${field}`);
+    private readonly visualizationLegendItem = (series: string) =>
+        this.page.getByTestId('unifiedHistogramChart').getByTestId('xyVisChart').getByTestId(`legend-${series}`);
+    private readonly saveVisualizationButton = () => this.page.getByTestId('unifiedHistogramSaveVisualization');
+    private readonly saveModal = () => this.page.getByTestId('savedObjectSaveModal');
+    private readonly saveModalTitleInput = () => this.saveModal().getByTestId('savedObjectTitle');
+    private readonly saveModalNewDashboardOption = () =>
+        this.saveModal().getByTestId('add-to-dashboard-options').getByRole('radio', { name: 'New' });
+    private readonly saveModalConfirmButton = () => this.saveModal().getByTestId('confirmSaveSavedObjectButton');
 
     public async clickDataView() {
         await this.dataViewSwitch().click();
@@ -122,6 +143,26 @@ export default class DiscoverPage extends BasePage {
         await expect(this.dataGridRowCellValue(value), `"${value}" query result`).not.toHaveCount(0);
     }
 
+    public async assertResultsColumns(columns: string[]) {
+        for (const column of columns) {
+            await expect(this.resultsColumnHeader(column), `"${column}" column`).toBeVisible();
+            await expect(this.availableField(column), `"${column}" column with a value`).toBeVisible();
+        }
+    }
+
+    public async assertVisualizationSeries(series: string) {
+        await expect(this.visualizationLegendItem(series), `"${series}" series in the query result chart`).toBeVisible();
+    }
+
+    public async saveVisualizationToNewDashboard(title: string) {
+        this.log.info(`Adding the "${title}" visualization to a new dashboard`);
+        await this.saveVisualizationButton().click();
+        await this.saveModalTitleInput().fill(title);
+        await this.saveModalNewDashboardOption().check();
+        await this.saveModalConfirmButton().click();
+        await expect(this.page, 'Dashboard page').toHaveURL(/\/app\/dashboards/);
+    }
+
     /**
      * Kibana's own page objects treat a search as finished when the grid has no
      * update indicator, the query bar shows Submit again (it shows Cancel while a
@@ -191,7 +232,9 @@ export default class DiscoverPage extends BasePage {
      */
     public async runEsqlQuery(query: string) {
         this.log.info(`Running the ES|QL query: ${query}`);
-        await this.esqlEditor().click();
+        // Focus the editor's input instead of clicking it: Monaco can place a click's cursor
+        // after the select-all below, and the query is then typed into the old one.
+        await this.esqlEditorInput().focus();
         await this.page.keyboard.press('ControlOrMeta+A');
         await this.page.keyboard.insertText(query);
         await expect(this.querySubmitButton(), 'Query submit button').toBeEnabled();
@@ -199,5 +242,32 @@ export default class DiscoverPage extends BasePage {
             this.page.waitForResponse(isSearchForQuery(query)),
             this.querySubmitButton().click(),
         ]);
+    }
+
+    /** Runs the current query, whatever it is, with `command` added on a new line at its end. */
+    public async appendEsqlCommand(command: string) {
+        await this.runEsqlQuery(`${await this.esqlQuery()}\n${command}`);
+    }
+
+    /** Asserts that the query in the editor contains every one of `parts`. */
+    public async assertEsqlQueryContains(parts: string[]) {
+        for (const part of parts) {
+            await expect.poll(() => this.esqlQuery(), { message: `"${part}" in the ES|QL query` }).toContain(part);
+        }
+    }
+
+    /**
+     * Reads the query from the editor's Monaco model, as Kibana's Scout `EsqlEditor` does:
+     * the rendered lines hold only the part of the query scrolled into view.
+     */
+    private async esqlQuery(): Promise<string> {
+        return this.esqlEditor().evaluate((container) => {
+            const { editor } = (window as unknown as MonacoWindow).MonacoEnvironment.monaco;
+            const instance = editor.getEditors().find((e) => container.contains(e.getDomNode()));
+            if (!instance) {
+                throw new Error('The ES|QL editor has no Monaco editor');
+            }
+            return instance.getValue();
+        });
     }
 }

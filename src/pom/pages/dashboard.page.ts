@@ -71,6 +71,14 @@ export default class DashboardPage extends BasePage {
         console.log(name, "Last", process.env.TIME_VALUE, process.env.TIME_UNIT, "| Query time:", await this.page.locator('xpath=//tr[5]//td[2]//span[contains(@class, "euiTableCellContent__text")]').textContent());
         }
 
+    public async assertPanelChartSeries(title: string, series: string) {
+        const panel = this.page.getByTestId(`embeddablePanelHoverActions-${title.replace(/\s/g, '')}`);
+        await expect(
+            panel.getByTestId('xyVisChart').getByTestId(`legend-${series}`),
+            `"${series}" series in the "${title}" panel chart`,
+        ).toBeVisible();
+        }
+
     public async assertVisibilityVisualization(title: string) {
         await expect(this.page.locator(`xpath=//div[@data-title="${title}"]//canvas[@class="echCanvasRenderer"]`), `visualization "${title}" should be rendered`).toBeVisible();
         }

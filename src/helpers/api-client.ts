@@ -276,9 +276,10 @@ export async function getCacheStats() {
   return jsonDataNode;
 }
 
-export async function deleteAgentBuilderAgent(
+async function deleteAgentBuilderObject(
   request: APIRequestContext,
-  id: string,
+  path: string,
+  description: string,
 ): Promise<void> {
   const headers: Record<string, string> = {
     accept: 'application/json',
@@ -289,16 +290,24 @@ export async function deleteAgentBuilderAgent(
     headers.Authorization = `ApiKey ${API_KEY}`;
   }
 
-  const response = await request.delete(`/api/agent_builder/agents/${id}`, { headers });
+  const response = await request.delete(path, { headers });
 
   if (response.status() === 404) {
     return;
   }
   if (!response.ok()) {
     throw new Error(
-      `Failed to delete agent "${id}". Status: ${response.status()} ${await response.text()}`,
+      `Failed to delete ${description}. Status: ${response.status()} ${await response.text()}`,
     );
   }
+}
+
+export async function deleteAgentBuilderAgent(request: APIRequestContext, id: string): Promise<void> {
+  await deleteAgentBuilderObject(request, `/api/agent_builder/agents/${id}`, `agent "${id}"`);
+}
+
+export async function deleteAgentBuilderConversation(request: APIRequestContext, id: string): Promise<void> {
+  await deleteAgentBuilderObject(request, `/api/agent_builder/conversations/${id}`, `conversation "${id}"`);
 }
 
 export type DataView = {
