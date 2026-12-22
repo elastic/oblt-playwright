@@ -17,6 +17,7 @@ export default class AgentBuilderPage extends BasePage {
 
     private converseResponse?: Response;
 
+    private readonly navControlButton = () => this.page.getByTestId('AgentBuilderNavControlButton');
     private readonly pageControls = () => this.page.getByLabel('Page level controls');
     private readonly agentSelectorButton = () => this.page.getByTestId('agentBuilderAgentSelectorButton');
     private readonly manageAgentsLink = () => this.page.getByRole('link', { name: 'Manage agents' });
@@ -48,6 +49,16 @@ export default class AgentBuilderPage extends BasePage {
     private readonly conversationInput = () => this.page.getByTestId('agentBuilderConversationInputEditor');
     private readonly submitPromptButton = () => this.page.getByTestId('agentBuilderConversationInputSubmitButton');
     private readonly assistantResponse = () => this.page.getByTestId('agentBuilderResponseMessage');
+
+    public async openSidebar() {
+        this.log.info('Opening the AI Agent sidebar');
+        await this.navControlButton().click();
+    }
+
+    public conversationId(): string | undefined {
+        const body = this.converseResponse?.request().postDataJSON() as { conversation_id?: string } | null | undefined;
+        return body?.conversation_id;
+    }
 
     public async openManageAgents() {
         this.log.info('Opening the agent list');

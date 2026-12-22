@@ -15,6 +15,7 @@ import ServicesPage from "../pom/pages/services.page";
 import SideNav from "../pom/components/side-nav.component";
 import SpaceSelector from "../pom/components/space-selector.component";
 import TracesPage from "../pom/pages/traces.page";
+import { deleteAgentBuilderConversation } from "../helpers/api-client";
 import { createPerfCollector, PerfCollector } from "../helpers/perf-metrics";
 import { Logger } from "winston";
 import logger from '../logger';
@@ -51,8 +52,15 @@ export const test = base.extend<Fixtures>
             await use(contextLogger);
         },
 
-        agentBuilderPage: async ({ page, log }, use) => {
-            await use(new AgentBuilderPage(page, log));
+        agentBuilderPage: async ({ page, log, request }, use) => {
+            const agentBuilderPage = new AgentBuilderPage(page, log);
+            await use(agentBuilderPage);
+            // The AI Agent stores each conversation, so remove the one this test started.
+            const conversationId = agentBuilderPage.conversationId();
+            if (conversationId) {
+                log.info(`Cleaning up the "${conversationId}" conversation`);
+                await deleteAgentBuilderConversation(request, conversationId);
+            }
         },
 
         dashboardPage: async ({ page, log }, use) => {
